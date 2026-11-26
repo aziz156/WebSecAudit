@@ -1,0 +1,4 @@
+# Fins de ligne normalisées (LF) dans le dépôt, quel que soit le système.
+* text=auto eol=lf
+*.png binary
+*.db binary

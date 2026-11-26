@@ -20,10 +20,13 @@ tester sans Internet (voir tests/test_en_tetes.py).
 from __future__ import annotations
 
 import re
+import ssl
 from urllib.parse import urljoin, urlsplit
 
+import certifi
 import requests
 import urllib3
+from requests.adapters import HTTPAdapter
 
 # L'outil s'annonce honnêtement : les administrateurs qui lisent leurs
 # journaux savent qui les a contactés et pourquoi.
@@ -78,7 +81,8 @@ def traduire_erreur(exc: Exception) -> str:
     texte = str(exc)
     # L'ordre compte : SSLError et Timeout sont des cas particuliers de ConnectionError.
     if isinstance(exc, requests.exceptions.SSLError):
-        return "Erreur TLS : " + texte[:160]
+        code = re.search(r"\[SSL: ([A-Z0-9_]+)\]", texte)    # ex. [SSL: CERTIFICATE_VERIFY_FAILED]
+        return "Erreur TLS" + (f" ({code.group(1)})" if code else "")
     if isinstance(exc, requests.exceptions.Timeout):
         return "Délai d'attente dépassé : le site ne répond pas"
     if isinstance(exc, requests.exceptions.TooManyRedirects):
@@ -120,23 +124,79 @@ def _en_tetes_minuscules(reponse: requests.Response) -> dict[str, str]:
     return {nom.lower(): valeur.strip() for nom, valeur in reponse.headers.items()}
 
 
+class AdaptateurTLS(HTTPAdapter):
+    """Permet à requests d'utiliser NOTRE contexte TLS (ici : vieilles versions acceptées)."""
+
+    def __init__(self, contexte: ssl.SSLContext):
+        self.contexte = contexte
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = self.contexte
+        return super().init_poolmanager(*args, **kwargs)
+
+
+def session_tls_ancien(verifier: bool) -> requests.Session:
+    """Session qui accepte aussi TLS 1.0/1.1. Utilisée UNIQUEMENT quand un serveur
+    refuse TLS 1.2 et 1.3 : sans elle, on ne pourrait pas lire ses en-têtes et le
+    site serait faussement classé « injoignable ». La faiblesse est ensuite
+    signalée et pénalisée par tls_checker."""
+    contexte = ssl.create_default_context(cafile=certifi.where())
+    if not verifier:
+        contexte.check_hostname = False
+        contexte.verify_mode = ssl.CERT_NONE
+    contexte.minimum_version = ssl.TLSVersion.TLSv1
+    contexte.set_ciphers("ALL:@SECLEVEL=0")
+    session = creer_session()
+    session.mount("https://", AdaptateurTLS(contexte))
+    return session
+
+
+def _recuperer_tls_ancien(url: str, timeout: float, infos: dict) -> requests.Response | None:
+    """2e chance pour un serveur qui ne parle que TLS 1.0/1.1."""
+    for verifier in (True, False):
+        try:
+            with session_tls_ancien(verifier) as session:
+                reponse = recuperer(session, url, timeout, verifier=verifier)
+            infos["tls_obsolete_seulement"] = True
+            if not verifier:
+                infos["verifie"] = False
+            return reponse
+        except requests.exceptions.SSLError as exc:
+            if verifier and "CERTIFICATE_VERIFY_FAILED" in str(exc):
+                continue                    # certificat refusé : on réessaie sans vérification
+            infos["erreur"] = traduire_erreur(exc)
+            return None
+        except (requests.exceptions.RequestException, ValueError) as exc:
+            infos["erreur"] = traduire_erreur(exc)
+            return None
+    return None
+
+
 def recuperer_https(session: requests.Session, url: str, timeout: float) -> dict:
     """Récupère la page HTTPS (BF2) et rassemble tout ce qu'il faut analyser."""
     infos = {"joignable": False, "verifie": True, "erreur": None, "erreur_tls": None,
+             "tls_obsolete_seulement": False,
              "code": None, "url_finale": url, "chaine": [], "en_tetes": {},
              "set_cookies": []}
     try:
         reponse = recuperer(session, url, timeout)
     except requests.exceptions.SSLError as exc:
-        # Certificat refusé : on note l'erreur, puis on refait la requête sans
-        # vérification pour pouvoir quand même analyser les en-têtes.
-        infos["verifie"] = False
         infos["erreur_tls"] = traduire_erreur(exc)
-        try:
-            reponse = recuperer(session, url, timeout, verifier=False)
-        except requests.exceptions.RequestException as exc2:
-            infos["erreur"] = traduire_erreur(exc2)
-            return infos
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            # Certificat refusé : on refait la requête sans vérification
+            # pour pouvoir quand même analyser les en-têtes.
+            infos["verifie"] = False
+            try:
+                reponse = recuperer(session, url, timeout, verifier=False)
+            except requests.exceptions.RequestException as exc2:
+                infos["erreur"] = traduire_erreur(exc2)
+                return infos
+        else:
+            # Handshake refusé : le serveur ne parle peut-être que TLS 1.0/1.1.
+            reponse = _recuperer_tls_ancien(url, timeout, infos)
+            if reponse is None:
+                return infos
     except requests.exceptions.RequestException as exc:
         infos["erreur"] = traduire_erreur(exc)
         return infos

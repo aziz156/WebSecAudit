@@ -209,27 +209,51 @@ def decrire_certificat(der: bytes, hote: str) -> dict:
 
 # ─────────────────────────── Analyse complète ──────────────────────────
 
+def contexte_ancien(verifier: bool) -> ssl.SSLContext:
+    """Contexte qui accepte AUSSI TLS 1.0 et 1.1. Utilisé seulement quand un
+    serveur refuse toutes les versions modernes : sinon on ne pourrait même
+    pas lire son certificat, et le site serait faussement « injoignable »."""
+    contexte = contexte_verifie() if verifier else contexte_non_verifie()
+    contexte.minimum_version = ssl.TLSVersion.TLSv1
+    contexte.set_ciphers("ALL:@SECLEVEL=0")
+    return contexte
+
+
 def analyser_tls(hote: str, port: int, timeout: float, tester_anciennes: bool = True) -> dict:
     """Fait les connexions et rassemble les faits. Ne lève pas d'exception."""
     infos = {"disponible": False, "verifie": False, "erreur_verification": None,
              "erreur": None, "version": None, "chiffrement": None,
              "certificat": None, "anciennes_versions": {}, "anciennes_testees": tester_anciennes}
     der = None
-    try:
-        infos["version"], infos["chiffrement"], der = poignee_de_main(
-            hote, port, contexte_verifie(), timeout)
-        infos["verifie"] = True
-    except ssl.SSLCertVerificationError as exc:      # certificat refusé → on va le lire quand même
-        infos["erreur_verification"] = traduire_verification(exc)
+
+    # 1er essai : contexte moderne (TLS 1.2 et 1.3). 2e essai, seulement si le
+    # serveur refuse le handshake : contexte qui accepte aussi les vieilles versions.
+    for ancien in (False, True):
         try:
-            infos["version"], infos["chiffrement"], der = poignee_de_main(
-                hote, port, contexte_non_verifie(), timeout)
-        except OSError as exc2:                       # ssl.SSLError hérite d'OSError
-            infos["erreur"] = f"Handshake impossible : {exc2}"
+            contexte = contexte_ancien(True) if ancien else contexte_verifie()
+            infos["version"], infos["chiffrement"], der = poignee_de_main(hote, port, contexte, timeout)
+            infos["verifie"] = True
+            break
+        except ssl.SSLCertVerificationError as exc:   # certificat refusé → on va le lire quand même
+            infos["erreur_verification"] = traduire_verification(exc)
+            try:
+                contexte = contexte_ancien(False) if ancien else contexte_non_verifie()
+                infos["version"], infos["chiffrement"], der = poignee_de_main(hote, port, contexte, timeout)
+                break
+            except (OSError, ValueError) as exc2:     # ssl.SSLError hérite d'OSError
+                infos["erreur"] = f"Handshake impossible : {exc2}"
+                return infos
+        except ssl.SSLError as exc:                   # handshake refusé (versions incompatibles…)
+            if not ancien:
+                continue                              # → 2e essai avec les vieilles versions
+            infos["erreur"] = f"Handshake TLS impossible : {exc}"
             return infos
-    except OSError as exc:                            # refus, délai, DNS, erreur TLS…
-        infos["erreur"] = f"Connexion TLS impossible : {exc}"
-        return infos
+        except ValueError as exc:                     # notre OpenSSL ne sait plus parler TLS 1.0
+            infos["erreur"] = f"Handshake TLS impossible : {exc}"
+            return infos
+        except OSError as exc:                        # refus, délai, DNS…
+            infos["erreur"] = f"Connexion TLS impossible : {exc}"
+            return infos
 
     infos["disponible"] = True
     if der:

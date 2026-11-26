@@ -32,7 +32,7 @@ from audit.historique import Historique, comparer
 from report import export, html_report
 from report.console import Console
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 DOSSIER = Path(__file__).resolve().parent          # dossier du projet, d'où qu'on lance le script
 FORMATS = ("html", "json", "csv")
 

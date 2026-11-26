@@ -70,7 +70,8 @@ class Console:
         """Une ligne par site, dès que son audit est terminé."""
         compteur = self.c(f"[{numero:>{len(str(total))}}/{total}]", "90")
         if res["statut"] != "ok":
-            print(f"  {compteur} {self.c('✗', '31')} {res['nom']:<34} {self.c(res['erreur'] or res['statut'], '31')}")
+            erreur = (res["erreur"] or res["statut"])[:70]          # une ligne, pas un roman
+            print(f"  {compteur} {self.c('✗', '31')} {res['nom']:<34} {self.c(erreur, '31')}")
             return
         duree = self.c(f"{res['duree']} s", "90")
         print(f"  {compteur} {self.c('✓', '32')} {res['nom']:<34} "
