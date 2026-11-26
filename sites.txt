@@ -1,0 +1,17 @@
+# Liste des sites à auditer — un site par ligne, # pour les commentaires.
+# Lancer : python main.py -f sites.txt
+
+# Sites bien configurés (références)
+github.com
+google.com
+wikipedia.org
+mozilla.org
+
+# Sites d'exemple
+example.com
+
+# badssl.com : sites PRÉVUS pour tester les erreurs de certificat et de TLS
+expired.badssl.com          # certificat expiré
+self-signed.badssl.com      # certificat auto-signé
+wrong.host.badssl.com       # certificat valable pour un autre nom
+tls-v1-0.badssl.com:1010    # serveur qui accepte encore TLS 1.0

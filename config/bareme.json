@@ -1,0 +1,177 @@
+{
+  "version": "1.0",
+  "description": "Barème de notation de WebSecAudit. Total : 100 points. Modifiable sans toucher au code.",
+  "seuils": {
+    "hsts_max_age_min": 15552000,
+    "jours_avant_expiration": 30,
+    "rsa_bits_min": 2048,
+    "ec_bits_min": 256,
+    "plafond_certificat_invalide": 20
+  },
+  "lettres": [["A+", 95], ["A", 85], ["B", 70], ["C", 55], ["D", 40], ["F", 0]],
+  "categories": [
+    {
+      "id": "tls",
+      "nom": "Certificat et TLS",
+      "controles": [
+        {
+          "id": "cert_valide",
+          "points": 15,
+          "titre": "Certificat valide (chaîne de confiance, nom, dates)",
+          "pourquoi": "Sans certificat valide, HTTPS n'authentifie plus le serveur : une attaque de l'homme du milieu devient possible.",
+          "recommandation": "Installer un certificat émis par une autorité reconnue (Let's Encrypt est gratuit), valable pour ce nom de domaine, avec la chaîne intermédiaire complète."
+        },
+        {
+          "id": "cert_expiration",
+          "points": 3,
+          "titre": "Expiration dans plus de 30 jours",
+          "pourquoi": "Un certificat expiré coupe brutalement l'accès au site pour tous les visiteurs.",
+          "recommandation": "Renouveler le certificat et automatiser le renouvellement (certbot, renouvellement automatique de l'hébergeur)."
+        },
+        {
+          "id": "cert_cle_signature",
+          "points": 4,
+          "titre": "Clé robuste et signature SHA-256 ou mieux",
+          "pourquoi": "Les clés RSA de moins de 2048 bits et les signatures SHA-1 ou MD5 sont cassables.",
+          "recommandation": "Générer une clé RSA 2048 bits minimum (ou ECDSA P-256) et un certificat signé en SHA-256."
+        },
+        {
+          "id": "tls13",
+          "points": 5,
+          "titre": "TLS 1.3 pris en charge",
+          "pourquoi": "TLS 1.3 est la version la plus sûre (algorithmes faibles supprimés) et la plus rapide (handshake en un seul aller-retour).",
+          "recommandation": "Activer TLS 1.3 dans la configuration du serveur (ex. nginx : ssl_protocols TLSv1.2 TLSv1.3;)."
+        },
+        {
+          "id": "tls_obsoletes_refuses",
+          "points": 8,
+          "titre": "TLS 1.0 et 1.1 refusés",
+          "pourquoi": "TLS 1.0 et 1.1 sont officiellement obsolètes (RFC 8996) et exposés à des attaques connues (BEAST, POODLE).",
+          "recommandation": "Désactiver TLS 1.0 et 1.1 côté serveur et n'autoriser que TLS 1.2 et TLS 1.3."
+        }
+      ]
+    },
+    {
+      "id": "transport",
+      "nom": "Redirection et HSTS",
+      "controles": [
+        {
+          "id": "redirection_https",
+          "points": 5,
+          "titre": "Redirection http:// vers https://",
+          "pourquoi": "Sans redirection, un visiteur qui tape http:// reste sur une connexion en clair, lisible et modifiable par un attaquant.",
+          "recommandation": "Rediriger tout le trafic HTTP vers HTTPS avec un code 301."
+        },
+        {
+          "id": "hsts_present",
+          "points": 5,
+          "titre": "HSTS activé",
+          "pourquoi": "HSTS oblige le navigateur à n'utiliser que HTTPS pour ce site, ce qui bloque l'attaque SSL stripping.",
+          "recommandation": "Ajouter l'en-tête Strict-Transport-Security: max-age=31536000; includeSubDomains"
+        },
+        {
+          "id": "hsts_robuste",
+          "points": 5,
+          "titre": "HSTS : max-age ≥ 6 mois et includeSubDomains",
+          "pourquoi": "Une durée courte laisse des fenêtres d'attaque ; sans includeSubDomains, les sous-domaines restent exposés.",
+          "recommandation": "Utiliser max-age=31536000 (1 an) et ajouter includeSubDomains."
+        }
+      ]
+    },
+    {
+      "id": "en_tetes",
+      "nom": "En-têtes de sécurité",
+      "controles": [
+        {
+          "id": "csp_presente",
+          "points": 8,
+          "titre": "Content-Security-Policy présente",
+          "pourquoi": "La CSP indique au navigateur d'où les scripts ont le droit de venir : elle limite fortement l'impact d'une faille XSS.",
+          "recommandation": "Définir une politique, par exemple : Content-Security-Policy: default-src 'self'; object-src 'none'; frame-ancestors 'self'"
+        },
+        {
+          "id": "csp_stricte",
+          "points": 4,
+          "titre": "CSP sans 'unsafe-inline' ni joker",
+          "pourquoi": "Avec 'unsafe-inline' ou une source joker (*, https:), la CSP n'empêche presque plus l'exécution d'un script injecté.",
+          "recommandation": "Retirer 'unsafe-inline' et les jokers de script-src ; utiliser des nonces ou des hachages pour les scripts intégrés."
+        },
+        {
+          "id": "anti_clickjacking",
+          "points": 6,
+          "titre": "Protection contre le clickjacking",
+          "pourquoi": "Sans protection, un site piégé peut afficher ce site dans un cadre invisible et faire cliquer le visiteur à son insu.",
+          "recommandation": "Ajouter X-Frame-Options: DENY (ou SAMEORIGIN) ou la directive CSP frame-ancestors 'self'."
+        },
+        {
+          "id": "nosniff",
+          "points": 5,
+          "titre": "X-Content-Type-Options : nosniff",
+          "pourquoi": "Empêche le navigateur de « deviner » le type d'un fichier et d'exécuter comme script un fichier qui n'en est pas un.",
+          "recommandation": "Ajouter l'en-tête X-Content-Type-Options: nosniff"
+        },
+        {
+          "id": "referrer_policy",
+          "points": 4,
+          "titre": "Referrer-Policy sûre",
+          "pourquoi": "Évite d'envoyer l'adresse complète des pages (qui peut contenir des données) aux sites externes.",
+          "recommandation": "Ajouter Referrer-Policy: strict-origin-when-cross-origin"
+        },
+        {
+          "id": "permissions_policy",
+          "points": 3,
+          "titre": "Permissions-Policy présente",
+          "pourquoi": "Bloque l'accès à la caméra, au micro, à la géolocalisation… pour les fonctionnalités que le site n'utilise pas.",
+          "recommandation": "Ajouter par exemple Permissions-Policy: camera=(), microphone=(), geolocation=()"
+        }
+      ]
+    },
+    {
+      "id": "cookies",
+      "nom": "Cookies",
+      "controles": [
+        {
+          "id": "cookie_secure",
+          "points": 6,
+          "titre": "Cookies avec l'attribut Secure",
+          "pourquoi": "Un cookie sans Secure peut être envoyé sur une connexion en clair et intercepté.",
+          "recommandation": "Ajouter l'attribut Secure à tous les cookies."
+        },
+        {
+          "id": "cookie_httponly",
+          "points": 5,
+          "titre": "Cookies avec l'attribut HttpOnly",
+          "pourquoi": "Sans HttpOnly, un script (par exemple injecté par une faille XSS) peut lire et voler le cookie de session.",
+          "recommandation": "Ajouter l'attribut HttpOnly aux cookies de session et d'authentification."
+        },
+        {
+          "id": "cookie_samesite",
+          "points": 4,
+          "titre": "Cookies avec SameSite (Lax ou Strict)",
+          "pourquoi": "SameSite empêche le navigateur d'envoyer le cookie dans des requêtes venant d'autres sites (protection CSRF).",
+          "recommandation": "Ajouter SameSite=Lax (ou Strict pour les cookies sensibles)."
+        }
+      ]
+    },
+    {
+      "id": "fuites",
+      "nom": "Fuite d'informations",
+      "controles": [
+        {
+          "id": "server_sans_version",
+          "points": 3,
+          "titre": "En-tête Server sans numéro de version",
+          "pourquoi": "Afficher la version exacte du serveur aide un attaquant à trouver les failles (CVE) qui la touchent.",
+          "recommandation": "Masquer la version (ex. nginx : server_tokens off; Apache : ServerTokens Prod)."
+        },
+        {
+          "id": "pas_x_powered_by",
+          "points": 2,
+          "titre": "Pas de X-Powered-By ni X-AspNet-Version",
+          "pourquoi": "Ces en-têtes révèlent la technologie utilisée (PHP, ASP.NET…) et parfois sa version.",
+          "recommandation": "Supprimer ces en-têtes (ex. PHP : expose_php = Off)."
+        }
+      ]
+    }
+  ]
+}
